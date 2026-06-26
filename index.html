@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>坑道マイナー</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; font-family: 'Courier New', monospace; }
+  canvas { display: block; }
+  #ui {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 10;
+  }
+  #diamond-counter {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.65); border: 2px solid #4fc3f7;
+    border-radius: 6px; padding: 8px 24px;
+    color: #e0f7fa; font-size: 22px; letter-spacing: 2px;
+    text-shadow: 0 0 8px #4fc3f7;
+  }
+  #diamond-counter span { color: #00e5ff; font-weight: bold; }
+  #overlay {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.82); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 100;
+    pointer-events: all;
+  }
+  #overlay h1 {
+    color: #00e5ff; font-size: 42px; margin-bottom: 12px;
+    text-shadow: 0 0 18px #00e5ff;
+    letter-spacing: 4px;
+  }
+  #overlay p { color: #b0bec5; font-size: 16px; margin-bottom: 32px; text-align: center; line-height: 1.8; }
+  #start-btn {
+    background: #1b5e20; color: #a5d6a7; border: 2px solid #4caf50;
+    padding: 14px 48px; font-size: 20px; font-family: inherit;
+    cursor: pointer; border-radius: 4px; letter-spacing: 2px;
+    transition: all 0.2s;
+  }
+  #start-btn:hover { background: #2e7d32; color: #fff; box-shadow: 0 0 14px #4caf50; }
+  #clear-screen {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.88); display: none; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 200;
+    pointer-events: all;
+  }
+  #clear-screen h1 { color: #ffd600; font-size: 52px; text-shadow: 0 0 24px #ffd600; letter-spacing: 6px; }
+  #clear-screen p { color: #e0e0e0; font-size: 18px; margin: 18px 0 36px; }
+  #retry-btn {
+    background: #4527a0; color: #ce93d8; border: 2px solid #9c27b0;
+    padding: 12px 40px; font-size: 18px; font-family: inherit;
+    cursor: pointer; border-radius: 4px; letter-spacing: 2px;
+    transition: all 0.2s;
+  }
+  #retry-btn:hover { background: #6a1b9a; color: #fff; box-shadow: 0 0 14px #9c27b0; }
+  #dig-progress {
+    position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%);
+    width: 200px; height: 12px; background: rgba(0,0,0,0.5);
+    border: 1px solid #546e7a; border-radius: 6px; display: none;
+  }
+  #dig-progress-bar {
+    height: 100%; background: linear-gradient(90deg, #ef6c00, #ff9800);
+    border-radius: 6px; width: 0%; transition: width 0.05s;
+  }
+  #block-label {
+    position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
+    color: #cfd8dc; font-size: 13px; display: none; letter-spacing: 1px;
+  }
+  #crosshair {
+    position: fixed; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none; z-index: 12;
+    width: 26px; height: 26px;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ''; position: absolute; background: rgba(255,255,255,0.9);
+    box-shadow: 0 0 2px rgba(0,0,0,0.8), 1px 1px 0 rgba(0,0,0,0.5);
+  }
+  #crosshair::before {
+    width: 100%; height: 2px;
+    top: 50%; left: 0; transform: translateY(-50%);
+  }
+  #crosshair::after {
+    width: 2px; height: 100%;
+    left: 50%; top: 0; transform: translateX(-50%);
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<div id="ui">
+  <div id="diamond-counter">💎 <span id="diamond-count">0</span> / 1</div>
+</div>
+<div id="crosshair"></div>
+<div id="block-label"></div>
+<div id="dig-progress"><div id="dig-progress-bar"></div></div>
+
+<div id="overlay">
+  <h1>⛏ 坑道マイナー</h1>
+  <p>
+    坑道の奥深くに眠るダイヤを1個見つけよう！<br><br>
+    <b style="color:#80cbc4">WASD</b> 移動　<b style="color:#80cbc4">スペース</b> ジャンプ<br>
+    <b style="color:#80cbc4">マウス</b> 視点　<b style="color:#80cbc4">左クリック長押し</b> 掘る<br><br>
+    <span style="color:#607d8b;font-size:13px">土=2回　岩=4回　ダイヤ鉱石=10回で壊れる</span><br><br>
+    <span style="color:#455a64;font-size:10px">NOT AN OFFICIAL MINECRAFT PRODUCT.<br>NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</span>
+  </p>
+  <button id="start-btn">掘り始める</button>
+</div>
+<div id="clear-screen">
+  <h1>✨ CLEAR! ✨</h1>
+  <p id="clear-msg">ダイヤを5個全て収集した！</p>
+  <button id="retry-btn">もう一度</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ============================
+// 公式テクスチャー読み込み
+// InventivetalentDev/minecraft-assets (GitHub raw) から取得
+// NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+// ============================
+const MC_BASE = 'https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/1.19.3/assets/minecraft/textures/block/';
+const MC_TEXTURES = {
+  dirt:    MC_BASE + 'dirt.png',
+  stone:   MC_BASE + 'stone.png',
+  diamond: MC_BASE + 'diamond_ore.png',
+};
+
+const baseImages = {};
+
+function loadBaseImage(type) {
+  return new Promise((resolve, reject) => {
+    if(baseImages[type]) { resolve(baseImages[type]); return; }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { baseImages[type] = img; resolve(img); };
+    img.onerror = () => { console.warn('Failed to load texture:', type); resolve(null); };
+    img.src = MC_TEXTURES[type];
+  });
+}
+
+// シード付き疑似乱数（ダメージパッチを安定描画するため）
+function seededRand(seed) {
+  let s = seed;
+  return function() {
+    s = (s * 1664525 + 1013904223) & 0xffffffff;
+    return (s >>> 0) / 0xffffffff;
+  };
+}
+
+// ひびテクスチャーを生成。
+// crack=0: ベース画像そのまま
+// crack>0: 前段階のCanvasを複製し、その段階固有のパッチだけ追加（場所固定）
+// 戻り値: { tex: THREE.Texture, canvas: HTMLCanvasElement }
+function makeTexWithDamage(baseImg, crack, maxLevel, prevCanvas=null) {
+  const SIZE = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = SIZE;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  if(crack === 0) {
+    // 無傷：ベース画像だけ
+    if(baseImg) ctx.drawImage(baseImg, 0, 0, SIZE, SIZE);
+  } else {
+    // 前段階のCanvasを複製してから差分パッチを追加
+    if(prevCanvas) ctx.drawImage(prevCanvas, 0, 0);
+    else if(baseImg) ctx.drawImage(baseImg, 0, 0, SIZE, SIZE);
+
+    // このcrackレベル固有の固定シードパッチ
+    // シードは (crack, maxLevel) だけで決まるので位置は常に同じ
+    const rnd = seededRand(crack * 9973 + maxLevel * 31);
+    const t = crack / maxLevel;
+
+    // このステップで追加するパッチ数（差分）
+    const patchCount = Math.floor(t * 18) + 4;
+    for(let i = 0; i < patchCount; i++) {
+      const px = (rnd() * SIZE) | 0;
+      const py = (rnd() * SIZE) | 0;
+      const pw = (3 + rnd() * 7) | 0;
+      const ph = (3 + rnd() * 7) | 0;
+      const darkness = 0.3 + t * 0.5 + rnd() * 0.15;
+      ctx.fillStyle = `rgba(0,0,0,${Math.min(darkness, 0.85)})`;
+      ctx.fillRect(px, py, pw, ph);
+    }
+    // 全体うっすら暗化（段階ごとに少しずつ）
+    ctx.fillStyle = `rgba(0,0,0,${0.06 + t * 0.08})`;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  return { tex, canvas: c };
+}
+
+
+// テクスチャーキャッシュ（type_crack -> Three.Texture）
+const texCache = {};
+
+// 同期的にキャッシュから返す
+function getTex(type, crack) {
+  const key = `${type}_${crack}`;
+  if(texCache[key]) return texCache[key];
+  // フォールバック：crack=0があればそれを返す
+  return texCache[`${type}_0`] || null;
+}
+
+// 全ベーステクスチャーを事前ロードし、ダメージ段階も生成
+async function loadAllTextures() {
+  const types = ['dirt','stone','diamond'];
+  const maxHps = {dirt:1, stone:2, diamond:10};
+  await Promise.all(types.map(t => loadBaseImage(t)));
+  for(const type of types) {
+    const img = baseImages[type];
+    const maxHp = maxHps[type];
+    // crack=0（無傷）のCanvasを保持し、各段階は前段階のCanvasに上書きする
+    let prevCanvas = null;
+    for(let crack = 0; crack <= maxHp; crack++) {
+      const key = `${type}_${crack}`;
+      const result = makeTexWithDamage(img, crack, maxHp, prevCanvas);
+      texCache[key] = result.tex;
+      prevCanvas = result.canvas;
+    }
+  }
+  console.log('All textures loaded!');
+}
+
+// ============================
+// ゲーム定数
+// ============================
+const FIELD_W=50, FIELD_H=20, FIELD_D=80;  // 正面（Z）方向を広く
+const BLOCK_NONE=0, BLOCK_DIRT=1, BLOCK_STONE=2, BLOCK_DIAMOND=3;
+const BLOCK_HP = [0,1,2,10];
+const BLOCK_NAMES = ['','土','岩','ダイヤ鉱石'];
+const GOAL_DIAMONDS = 1;
+// スタート位置：X中央、Z手前寄り、Y中段
+const START_X=25, START_Z=8, START_FLOOR_Y=9;
+
+// ============================
+// ゲーム状態
+// ============================
+let scene, camera, renderer;
+let fieldData; // Uint8Array [W*H*D]
+let blockMeshes = {}; // key: "x,y,z" -> THREE.Mesh
+let blockHp = {};
+let diamondCount = 0;
+let gameStarted = false;
+let gameCleared = false;
+
+// player
+let playerPos, playerVel, playerOnGround;
+// 横1マス（0.45幅）、高さ2マス、カメラは目線の高さ（1.75）
+const PLAYER_WIDTH = 0.4;    // 半幅（0.8幅→1マスの通路を通れる）
+const PLAYER_HEIGHT = 2.0;   // 足元からの高さ（2マス）
+const PLAYER_EYE = 1.75;     // カメラ位置（足元から）
+// ジャンプ：h=1.5マス余裕、v=√(2×28×1.5)≈9.2、重力28で速く落ちる
+const PLAYER_SPEED = 5, JUMP_VEL = 9.2, GRAVITY = 28;
+let yaw=0, pitch=0;
+let keys={};
+let isDigging=false, digTarget=null, digProgress=0;
+const DIG_TIME={[BLOCK_DIRT]:0.5,[BLOCK_STONE]:1.0,[BLOCK_DIAMOND]:3.5};
+
+// highlight
+let highlightMesh;
+
+// ============================
+// フィールド生成
+// ============================
+function idx(x,y,z){ return x + y*FIELD_W + z*FIELD_W*FIELD_H; }
+function inBounds(x,y,z){ return x>=0&&x<FIELD_W&&y>=0&&y<FIELD_H&&z>=0&&z<FIELD_D; }
+function getBlock(x,y,z){ return inBounds(x,y,z)?fieldData[idx(x,y,z)]:BLOCK_STONE; }
+function setBlock(x,y,z,v){ if(inBounds(x,y,z)) fieldData[idx(x,y,z)]=v; }
+
+// 指定座標が空洞（AIR）に隣接しているか（表面判定）
+function isExposedToAir(x,y,z) {
+  const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+  for(const [dx,dy,dz] of dirs){
+    if(getBlock(x+dx,y+dy,z+dz)===BLOCK_NONE) return true;
+  }
+  return false;
+}
+
+function generateField() {
+  fieldData = new Uint8Array(FIELD_W*FIELD_H*FIELD_D);
+  blockHp = {};
+  diamondCount = 0;
+
+  // --- 1. 全体を岩・土で埋める ---
+  for(let y=0;y<FIELD_H;y++) for(let z=0;z<FIELD_D;z++) for(let x=0;x<FIELD_W;x++){
+    let type;
+    if(y >= 14)      type = BLOCK_STONE;
+    else if(y >= 8)  type = Math.random()<0.4 ? BLOCK_DIRT : BLOCK_STONE;
+    else             type = BLOCK_STONE;
+    setBlock(x,y,z,type);
+  }
+
+  // --- 2. スタート部屋 7×7×7 を掘る ---
+  const RX=3, RZ=3, RH=7; // 半径3→幅7, 高さ7
+  for(let dy=0;dy<RH;dy++)
+    for(let dz=-RZ;dz<=RZ;dz++)
+      for(let dx=-RX;dx<=RX;dx++)
+        setBlock(START_X+dx, START_FLOOR_Y+dy, START_Z+dz, BLOCK_NONE);
+  // 床を岩で固める
+  for(let dz=-RZ;dz<=RZ;dz++)
+    for(let dx=-RX;dx<=RX;dx++)
+      setBlock(START_X+dx, START_FLOOR_Y-1, START_Z+dz, BLOCK_STONE);
+
+  // --- 3. 正面（+Z方向）からランダムに曲がりくねる坑道を掘る ---
+  // 横2×高さ3 のトンネル断面
+  // 複数本の坑道を分岐させる
+  function carveTunnel(sx, sy, sz, dir, length) {
+    let cx=sx, cy=sy, cz=sz;
+    // dir: 0=+Z, 1=+X, 2=-X, 3=+Y, 4=-Y（急激な上下は少なく）
+    const dirVecs = [
+      [0,0,1],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0]
+    ];
+    let [dx,dy_,dz] = dirVecs[dir];
+
+    for(let step=0; step<length; step++){
+      // トンネル断面：横2(cx-1..cx+1) × 高さ3(cy..cy+2)
+      for(let fw=-1;fw<=1;fw++){       // 横幅3（-1,0,+1）
+        for(let fh=0;fh<=2;fh++){      // 高さ3
+          // 進行方向に直交する2軸のオフセット
+          let bx=cx, by_=cy, bz=cz;
+          if(dz!==0){ bx=cx+fw; by_=cy+fh; bz=cz; }
+          else if(dx!==0){ bx=cx; by_=cy+fh; bz=cz+fw; }
+          else{ bx=cx+fw; by_=cy+fh; bz=cz; } // 上下移動時は水平断面
+          setBlock(bx, by_, bz, BLOCK_NONE);
+        }
+      }
+      // 床を岩に
+      for(let fw=-1;fw<=1;fw++){
+        let bx=cx, bz_=cz;
+        if(dz!==0){ bx=cx+fw; bz_=cz; }
+        else if(dx!==0){ bx=cx; bz_=cz+fw; }
+        else{ bx=cx+fw; bz_=cz; }
+        setBlock(bx, cy-1, bz_, BLOCK_STONE);
+      }
+
+      // 進む
+      cx+=dx; cy+=dy_; cz+=dz;
+
+      // フィールド境界チェック
+      if(!inBounds(cx,cy,cz)) break;
+      if(cy<3||cy>FIELD_H-4) break;
+
+      // 方向転換（低確率でランダムに曲がる）
+      if(Math.random()<0.18){
+        const choices = dir===0 ? [0,0,1,2,4] :
+                        dir===1 ? [0,1,3,4] :
+                        dir===2 ? [0,2,3,4] :
+                        dir===3 ? [0,1,2,3] :
+                        [0,1,2,4];
+        const newDir = choices[Math.floor(Math.random()*choices.length)];
+        [dx,dy_,dz] = dirVecs[newDir];
+        dir = newDir;
+      }
+    }
+    return {x:cx, y:cy, z:cz};
+  }
+
+  // メイン坑道（+Z方向から出発、長め）
+  const mainEnd = carveTunnel(START_X, START_FLOOR_Y, START_Z+RZ+1, 0, 55);
+
+  // 途中から分岐坑道を数本
+  carveTunnel(START_X+RX+1, START_FLOOR_Y, START_Z+5, 1, 30);  // 右分岐
+  carveTunnel(START_X-RX-1, START_FLOOR_Y, START_Z+5, 2, 30);  // 左分岐
+  carveTunnel(START_X, START_FLOOR_Y, START_Z+15, 1, 25);       // 途中右
+  carveTunnel(START_X, START_FLOOR_Y-2, START_Z+20, 0, 30);     // 深め
+
+  // --- 4. ダイヤを配置（坑道の壁1〜2マス以内に集中、表面には出さない）---
+  // 坑道周辺の「すぐ掘れる」ブロックにダイヤを密集させる
+  // 坑道沿いの全座標を収集し、そこから1〜2マス離れたブロックに配置
+
+  // まず空洞に隣接する壁ブロックを全列挙
+  const tunnelWalls = [];
+  for(let y=1;y<FIELD_H-1;y++) for(let z=START_Z+6;z<FIELD_D-1;z++) for(let x=1;x<FIELD_W-1;x++){
+    if(getBlock(x,y,z) !== BLOCK_NONE) continue; // 空洞のみ対象
+    // 隣接する岩ブロックを壁として収集
+    const dirs = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    for(const [dx,dy,dz] of dirs){
+      const nx=x+dx, ny=y+dy, nz=z+dz;
+      if(!inBounds(nx,ny,nz)) continue;
+      const t=getBlock(nx,ny,nz);
+      if(t===BLOCK_NONE||t===BLOCK_DIAMOND) continue;
+      tunnelWalls.push([nx,ny,nz]);
+    }
+  }
+
+  // 壁ブロックの1マス内側（空洞に面していない）にダイヤを配置
+  // 壁ブロック自体の1マス奥のブロックを候補にする
+  const diamondCandidates = [];
+  const seen = new Set();
+  for(const [wx,wy,wz] of tunnelWalls){
+    // この壁ブロックからさらに1マス奥（空洞から2マス目）
+    const dirs2 = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    for(const [dx,dy,dz] of dirs2){
+      const cx=wx+dx, cy=wy+dy, cz=wz+dz;
+      if(!inBounds(cx,cy,cz)) continue;
+      if(getBlock(cx,cy,cz)===BLOCK_NONE) continue; // 既に空洞は除外
+      if(isExposedToAir(cx,cy,cz)) continue;        // 表面には出さない
+      const key=`${cx},${cy},${cz}`;
+      if(seen.has(key)) continue;
+      seen.add(key);
+      diamondCandidates.push([cx,cy,cz]);
+    }
+  }
+
+  // 候補をシャッフルしてダイヤを配置
+  // 目標：坑道を30回掘れば高確率で見つかる密度
+  // 候補数の約1/8をダイヤにする（掘る場所を選べば数回で当たる密度）
+  const diamondCount_target = Math.max(80, Math.floor(diamondCandidates.length / 8));
+  // シャッフル
+  for(let i=diamondCandidates.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [diamondCandidates[i],diamondCandidates[j]]=[diamondCandidates[j],diamondCandidates[i]];
+  }
+  let placed=0;
+  for(const [cx,cy,cz] of diamondCandidates){
+    if(placed>=diamondCount_target) break;
+    if(getBlock(cx,cy,cz)===BLOCK_NONE) continue;
+    setBlock(cx,cy,cz,BLOCK_DIAMOND);
+    placed++;
+  }
+
+  // --- 5. HP初期化 ---
+  for(let y=0;y<FIELD_H;y++) for(let z=0;z<FIELD_D;z++) for(let x=0;x<FIELD_W;x++){
+    const t=getBlock(x,y,z);
+    if(t!==BLOCK_NONE) blockHp[`${x},${y},${z}`]=BLOCK_HP[t];
+  }
+}
+
+// ============================
+// メッシュ管理
+// ============================
+const matCache = {};
+function getMat(type, crack) {
+  const key=`${type}_${crack}`;
+  if(!matCache[key]) {
+    const tex = getTex(type, crack);
+    matCache[key] = new THREE.MeshLambertMaterial({
+      map: tex || null,
+      color: tex ? 0xffffff : (type==='dirt'?0x7a5230:type==='stone'?0x888888:0x4a9090)
+    });
+  }
+  return matCache[key];
+}
+
+const blockGeo = new THREE.BoxGeometry(1,1,1);
+
+function isVisible(x,y,z) {
+  // A block is visible if any neighbor is air (or out of bounds)
+  const neighbors=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+  for(const [dx,dy,dz] of neighbors){
+    if(!inBounds(x+dx,y+dy,z+dz) || getBlock(x+dx,y+dy,z+dz)===BLOCK_NONE) return true;
+  }
+  return false;
+}
+
+function typeName(t){ return t===BLOCK_DIRT?'dirt':t===BLOCK_STONE?'stone':'diamond'; }
+
+function addBlockMesh(x,y,z) {
+  const t=getBlock(x,y,z);
+  if(t===BLOCK_NONE) return;
+  if(!isVisible(x,y,z)) return;
+  const key=`${x},${y},${z}`;
+  if(blockMeshes[key]) return;
+  const crack = BLOCK_HP[t] - (blockHp[key]??BLOCK_HP[t]);
+  const mesh=new THREE.Mesh(blockGeo, getMat(typeName(t), Math.max(0,crack)));
+  mesh.position.set(x,y,z);
+  mesh.userData={x,y,z,type:t};
+  scene.add(mesh);
+  blockMeshes[key]=mesh;
+}
+
+function removeBlockMesh(x,y,z) {
+  const key=`${x},${y},${z}`;
+  if(blockMeshes[key]){
+    scene.remove(blockMeshes[key]);
+    delete blockMeshes[key];
+  }
+}
+
+function updateBlockMesh(x,y,z) {
+  removeBlockMesh(x,y,z);
+  const t=getBlock(x,y,z);
+  if(t===BLOCK_NONE) return;
+  if(!isVisible(x,y,z)) return;
+  const key=`${x},${y},${z}`;
+  const maxHp=BLOCK_HP[t];
+  const hp=blockHp[key]??maxHp;
+  const crack=maxHp-hp;
+  const mesh=new THREE.Mesh(blockGeo, getMat(typeName(t),crack));
+  mesh.position.set(x,y,z);
+  mesh.userData={x,y,z,type:t};
+  scene.add(mesh);
+  blockMeshes[key]=mesh;
+}
+
+function buildInitialMeshes() {
+  // Only build visible blocks
+  for(let y=0;y<FIELD_H;y++) for(let z=0;z<FIELD_D;z++) for(let x=0;x<FIELD_W;x++){
+    if(getBlock(x,y,z)!==BLOCK_NONE) addBlockMesh(x,y,z);
+  }
+}
+
+function exposeMeshesAround(x,y,z) {
+  // When a block is removed, neighbors might become visible
+  const neighbors=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+  for(const [dx,dy,dz] of neighbors){
+    const nx=x+dx,ny=y+dy,nz=z+dz;
+    if(inBounds(nx,ny,nz)&&getBlock(nx,ny,nz)!==BLOCK_NONE){
+      addBlockMesh(nx,ny,nz);
+    }
+  }
+}
+
+// ============================
+// シーン初期化
+// ============================
+function initScene() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a0a00);
+  scene.fog = new THREE.Fog(0x1a0a00, 10, 36);
+
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 60);
+
+  renderer = new THREE.WebGLRenderer({canvas:document.getElementById('gameCanvas'), antialias:false});
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+
+  // Lighting: torch-like
+  const ambient = new THREE.AmbientLight(0x332211, 0.8);
+  scene.add(ambient);
+  const playerLight = new THREE.PointLight(0xffaa44, 1.2, 12);
+  camera.add(playerLight);
+  scene.add(camera);
+
+  // Highlight box
+  const hlGeo = new THREE.BoxGeometry(1.02,1.02,1.02);
+  const hlMat = new THREE.MeshBasicMaterial({color:0xffffff, wireframe:true, transparent:true, opacity:0.4});
+  highlightMesh = new THREE.Mesh(hlGeo, hlMat);
+  highlightMesh.visible = false;
+  scene.add(highlightMesh);
+
+  window.addEventListener('resize',()=>{
+    camera.aspect=window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth,window.innerHeight);
+  });
+}
+
+// ============================
+// プレイヤー初期化
+// ============================
+function initPlayer() {
+  // 足元をスタートフロアの1マス上に置く（高さ2マス分の空間が必要）
+  playerPos = new THREE.Vector3(START_X, START_FLOOR_Y + PLAYER_HEIGHT, START_Z);
+  playerVel = new THREE.Vector3(0,0,0);
+  playerOnGround = false;
+  // yaw=πで+Z方向（坑道側）を向く
+  yaw = Math.PI; pitch=0;
+}
+
+// ============================
+// 入力
+// ============================
+function setupInput() {
+  document.addEventListener('keydown',e=>{ keys[e.code]=true; });
+  document.addEventListener('keyup',e=>{ keys[e.code]=false; });
+
+  document.addEventListener('mousemove',e=>{
+    if(!gameStarted||gameCleared) return;
+    const sens=0.002;
+    yaw -= e.movementX*sens;
+    pitch -= e.movementY*sens;
+    pitch=Math.max(-Math.PI/2+0.01, Math.min(Math.PI/2-0.01, pitch));
+  });
+
+  document.addEventListener('mousedown',e=>{
+    if(e.button===0 && gameStarted && !gameCleared) isDigging=true;
+  });
+  document.addEventListener('mouseup',e=>{
+    if(e.button===0){ isDigging=false; digProgress=0; digTarget=null; }
+  });
+
+  document.getElementById('start-btn').addEventListener('click',startGame);
+  document.getElementById('retry-btn').addEventListener('click',()=>location.reload());
+}
+
+function startGame() {
+  document.getElementById('overlay').style.display='none';
+  gameStarted=true;
+  document.getElementById('gameCanvas').requestPointerLock();
+}
+
+document.addEventListener('pointerlockchange',()=>{
+  if(document.pointerLockElement===null && gameStarted && !gameCleared){
+    // pointer lock lost, show cursor
+  }
+});
+document.addEventListener('click',()=>{
+  if(gameStarted&&!gameCleared&&document.pointerLockElement===null){
+    document.getElementById('gameCanvas').requestPointerLock();
+  }
+});
+
+// ============================
+// Raycasting (掘る対象)
+// ============================
+const raycaster = new THREE.Raycaster();
+const rayDir = new THREE.Vector3();
+
+function getTargetBlock() {
+  // Ray from camera center
+  raycaster.setFromCamera({x:0,y:0}, camera);
+  const meshList = Object.values(blockMeshes);
+  const hits = raycaster.intersectObjects(meshList);
+  if(hits.length>0 && hits[0].distance<4.5){
+    return hits[0].object.userData;
+  }
+  return null;
+}
+
+// ============================
+// 物理・移動
+// ============================
+function playerAABB() {
+  return {
+    minX: playerPos.x - PLAYER_WIDTH, maxX: playerPos.x + PLAYER_WIDTH,
+    minY: playerPos.y - PLAYER_HEIGHT, maxY: playerPos.y,
+    minZ: playerPos.z - PLAYER_WIDTH, maxZ: playerPos.z + PLAYER_WIDTH
+  };
+}
+
+function collidesWithBlock(px, py, pz) {
+  const bx = Math.floor(px - PLAYER_WIDTH), ex = Math.floor(px + PLAYER_WIDTH);
+  const by = Math.floor(py - PLAYER_HEIGHT), ey = Math.floor(py - 0.001);
+  const bz = Math.floor(pz - PLAYER_WIDTH), ez = Math.floor(pz + PLAYER_WIDTH);
+  for(let y = by; y <= ey; y++) for(let z = bz; z <= ez; z++) for(let x = bx; x <= ex; x++){
+    if(getBlock(x, y, z) !== BLOCK_NONE) return true;
+  }
+  return false;
+}
+
+function updatePhysics(dt) {
+  // Gravity
+  playerVel.y -= GRAVITY*dt;
+
+  // Move X
+  const newX = playerPos.x + playerVel.x*dt;
+  if(!collidesWithBlock(newX, playerPos.y, playerPos.z)){
+    playerPos.x=newX;
+  } else { playerVel.x=0; }
+
+  // Move Y
+  const newY = playerPos.y + playerVel.y*dt;
+  if(!collidesWithBlock(playerPos.x, newY, playerPos.z)){
+    playerPos.y=newY;
+    playerOnGround=false;
+  } else {
+    if(playerVel.y<0) playerOnGround=true;
+    playerVel.y=0;
+  }
+
+  // Move Z
+  const newZ = playerPos.z + playerVel.z*dt;
+  if(!collidesWithBlock(playerPos.x, playerPos.y, newZ)){
+    playerPos.z=newZ;
+  } else { playerVel.z=0; }
+
+  // Clamp to field
+  playerPos.x = Math.max(PLAYER_WIDTH, Math.min(FIELD_W - PLAYER_WIDTH, playerPos.x));
+  playerPos.z = Math.max(PLAYER_WIDTH, Math.min(FIELD_D - PLAYER_WIDTH, playerPos.z));
+  playerPos.y = Math.max(PLAYER_HEIGHT, playerPos.y);
+}
+
+function updateMovement(dt) {
+  const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+  const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)); // fixed right vector
+  // actually right = forward cross up rotated
+  right.set(Math.cos(yaw),0,-Math.sin(yaw)); // hmm, let's do it properly
+  // forward = (-sin(yaw), 0, -cos(yaw))
+  // right = cross(forward, (0,1,0)) = (cos(yaw), 0, -sin(yaw)) -- wait
+  // let me just compute it
+  forward.set(Math.sin(yaw),0,Math.cos(yaw)).negate(); // -sin,-0,-cos? no
+  // yaw=0 means looking -Z
+  forward.set(Math.sin(yaw),0,Math.cos(yaw));
+  forward.negate();
+  right.crossVectors(forward,new THREE.Vector3(0,1,0)).negate();
+
+  let moveX=0,moveZ=0;
+  if(keys['KeyW']){moveX+=forward.x;moveZ+=forward.z;}
+  if(keys['KeyS']){moveX-=forward.x;moveZ-=forward.z;}
+  if(keys['KeyA']){moveX+=right.x;moveZ+=right.z;}
+  if(keys['KeyD']){moveX-=right.x;moveZ-=right.z;}
+
+  const len=Math.sqrt(moveX*moveX+moveZ*moveZ);
+  if(len>0){moveX/=len;moveZ/=len;}
+  playerVel.x=moveX*PLAYER_SPEED;
+  playerVel.z=moveZ*PLAYER_SPEED;
+
+  if((keys['Space']||keys['ArrowUp'])&&playerOnGround){
+    playerVel.y=JUMP_VEL;
+    playerOnGround=false;
+  }
+}
+
+function updateCamera() {
+  // カメラは足元(playerPos.y)から目線高さ分上
+  camera.position.set(playerPos.x, playerPos.y - PLAYER_HEIGHT + PLAYER_EYE, playerPos.z);
+  camera.rotation.order='YXZ';
+  camera.rotation.y=yaw;
+  camera.rotation.x=pitch;
+}
+
+// ============================
+// 掘る処理
+// ============================
+function updateDigging(dt) {
+  const progBar=document.getElementById('dig-progress');
+  const progFill=document.getElementById('dig-progress-bar');
+  const blockLabel=document.getElementById('block-label');
+
+  const target=getTargetBlock();
+
+  if(target){
+    highlightMesh.position.set(target.x,target.y,target.z);
+    highlightMesh.visible=true;
+    blockLabel.textContent=BLOCK_NAMES[target.type];
+    blockLabel.style.display='block';
+  } else {
+    highlightMesh.visible=false;
+    blockLabel.style.display='none';
+  }
+
+  if(!isDigging||!target){
+    if(!target){ digProgress=0; digTarget=null; }
+    progBar.style.display='none';
+    return;
+  }
+
+  const key=`${target.x},${target.y},${target.z}`;
+
+  // Different target resets progress
+  if(digTarget!==key){ digProgress=0; digTarget=key; }
+
+  const digTime=DIG_TIME[target.type]||1;
+  digProgress+=dt/digTime;
+  progBar.style.display='block';
+  progFill.style.width=(Math.min(digProgress,1)*100)+'%';
+
+  // Update crack texture as we dig
+  const maxHp=BLOCK_HP[target.type];
+  const startHp=blockHp[key]??maxHp;
+  const currentHp=Math.max(0,Math.ceil(startHp*(1-digProgress)));
+  const crack=maxHp-currentHp;
+  if(blockMeshes[key]){
+    blockMeshes[key].material=getMat(typeName(target.type),Math.max(0,crack));
+  }
+
+  if(digProgress>=1){
+    // Break block
+    const btype=target.type;
+    setBlock(target.x,target.y,target.z,BLOCK_NONE);
+    delete blockHp[key];
+    removeBlockMesh(target.x,target.y,target.z);
+    exposeMeshesAround(target.x,target.y,target.z);
+
+    if(btype===BLOCK_DIAMOND){
+      diamondCount++;
+      document.getElementById('diamond-count').textContent=diamondCount;
+      if(diamondCount>=GOAL_DIAMONDS) triggerClear();
+    }
+
+    digProgress=0; digTarget=null;
+    progBar.style.display='none';
+  }
+}
+
+// ============================
+// 手のアニメーション（Canvas 2D）
+// ============================
+// ============================
+// クリア
+// ============================
+function triggerClear() {
+  gameCleared=true;
+  document.exitPointerLock();
+  const cs=document.getElementById('clear-screen');
+  cs.style.display='flex';
+  document.getElementById('clear-msg').textContent=`ダイヤを発見した！`;
+}
+
+// ============================
+// メインループ
+// ============================
+let lastTime=0;
+function gameLoop(time) {
+  requestAnimationFrame(gameLoop);
+  const dt=Math.min((time-lastTime)/1000, 0.05);
+  lastTime=time;
+
+  if(!gameStarted||gameCleared){
+    renderer.render(scene,camera);
+    return;
+  }
+
+  updateMovement(dt);
+  updatePhysics(dt);
+  updateCamera();
+  updateDigging(dt);
+  renderer.render(scene,camera);
+}
+
+// ============================
+// 起動
+// ============================
+(async function init(){
+  // ローディング表示
+  const startBtn = document.getElementById('start-btn');
+  startBtn.textContent = 'テクスチャー読み込み中…';
+  startBtn.disabled = true;
+
+  initScene();
+  setupInput();
+
+  // テクスチャー読み込み（GitHub rawから）
+  try {
+    await loadAllTextures();
+    startBtn.textContent = '掘り始める';
+    startBtn.disabled = false;
+  } catch(e) {
+    console.error('Texture load failed:', e);
+    startBtn.textContent = '掘り始める（テクスチャーなし）';
+    startBtn.disabled = false;
+  }
+
+  generateField();
+  buildInitialMeshes();
+  initPlayer();
+  requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>
